@@ -20,33 +20,85 @@ waiting, and lets you approve or deny right from the device.
   <img src="docs/device.jpg" alt="M5StickC running the buddy firmware" width="500">
 </p>
 
-> **This fork ports the firmware to the original M5StickC (non-Plus).**
-> See [M5StickC port](#m5stickc-port) below for what changed.
+> **This fork ports the firmware to the original M5StickC (non-Plus) and
+> to the DFRobot UniHiker K10.** See [M5StickC port](#m5stickc-port) and
+> [UniHiker K10 port](#unihiker-k10-port) below for what changed.
 
 ## Hardware
 
-The firmware in this fork targets the **M5StickC** (original, non-Plus).
-It uses the `m5stack/M5StickC` library and is adapted for the 80×160 px
-display. The upstream project targets the M5StickC Plus (135×240 px).
+The firmware in this fork builds for two boards, each with its own
+PlatformIO environment:
 
-If you have the Plus, use the
+| Board | Environment | Notes |
+|---|---|---|
+| **M5StickC** (original, non-Plus) | `m5stickc` | `m5stack/M5StickC` library, 80×160 px |
+| **DFRobot UniHiker K10** | `unihiker-k10` | ESP32-S3, 240×320 px, see [below](#unihiker-k10-port) |
+
+The upstream project targets the M5StickC Plus (135×240 px). If you have
+the Plus, use the
 [original repo](https://github.com/anthropics/claude-desktop-buddy) instead.
 
 ## Flashing
 
 Install
-[PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/),
-then:
+[PlatformIO Core](https://docs.platformio.org/en/latest/core/installation/)
+(on macOS: `brew install platformio`). Always pass `-e` with your board's
+environment — without it PlatformIO builds and uploads **every**
+environment in `platformio.ini`.
+
+### M5StickC
 
 ```bash
-pio run -t upload
+pio run -e m5stickc -t upload
 ```
 
 If you're starting from a previously-flashed device, wipe it first:
 
 ```bash
-pio run -t erase && pio run -t upload
+pio run -e m5stickc -t erase && pio run -e m5stickc -t upload
 ```
+
+### UniHiker K10
+
+1. Clone this repo and check out the K10 branch:
+
+   ```bash
+   git clone https://github.com/szymek07/claude-desktop-buddy.git
+   cd claude-desktop-buddy
+   git switch unihiker-k10
+   ```
+
+2. Connect the K10 with a USB-C **data** cable. It shows up as a
+   USB serial port: `/dev/cu.usbmodem*` on macOS, `/dev/ttyACM*` on Linux,
+   a `COM` port on Windows. Check with `pio device list`.
+
+3. First time only — wipe the factory firmware:
+
+   ```bash
+   pio run -e unihiker-k10 -t erase
+   ```
+
+4. Build and upload (the first build downloads the ESP32-S3 toolchain and
+   takes a few minutes):
+
+   ```bash
+   pio run -e unihiker-k10 -t upload
+   ```
+
+   With several serial devices connected, name the port explicitly:
+   `--upload-port /dev/cu.usbmodem1101`.
+
+5. The board reboots, shows **Hello!** and then an ASCII pet. Continue
+   with [Pairing](#pairing).
+
+If the upload fails with `Failed to connect to ESP32-S3: No serial data
+received` (e.g. the running firmware is crash-looping), put the board in
+download mode: unplug USB-C, **hold the BOOT button**,
+plug the cable back in, release BOOT, and upload again. Afterwards press
+**RST** (without BOOT) to start the new firmware.
+
+To watch the serial log: `pio device monitor -e unihiker-k10`. Note that
+opening the port resets the K10; the desktop app reconnects on its own.
 
 Once running, you can also wipe everything from the device itself: **hold A
 → settings → reset → factory reset → tap twice**.
@@ -72,6 +124,9 @@ If discovery isn't finding the stick:
 - Check the stick's settings menu → bluetooth is on
 
 ## Controls
+
+On the K10, **A** is the upper and **B** the lower button on the right
+edge (USB-C up); there is no power button.
 
 |                         | Normal               | Pet         | Info        | Approval    |
 | ----------------------- | -------------------- | ----------- | ----------- | ----------- |
@@ -123,6 +178,37 @@ original **M5StickC** (80×160 px screen, `m5stack/M5StickC` library).
 - **GIF characters**: GIFs designed for the Plus (96 px wide, up to ~140 px
   tall) will be scaled and cropped to fit the 80×160 display. Consider
   making narrower art (≤ 60 px wide) for best results on this screen.
+
+## UniHiker K10 port
+
+The `unihiker-k10` environment runs the same firmware on the
+[DFRobot UniHiker K10](https://www.dfrobot.com/product-2904.html)
+(ESP32-S3, 16 MB flash, 8 MB PSRAM, 2.8" 240×320 ILI9341).
+
+`src/hw.h` picks the board. On the K10 it includes `src/k10_hal.h`, which
+provides an `M5` object with the subset of the M5StickC API the firmware
+uses, so `main.cpp` runs largely unchanged:
+
+| M5StickC | K10 |
+|---|---|
+| `M5.Lcd` (80×160) | ILI9341 via `bodmer/TFT_eSPI`; the UI is a 120×160 sprite pushed at 2× to fill 240×320 |
+| `M5.BtnA` / `M5.BtnB` | buttons on the TCA9555-compatible I/O expander @0x20 (P1.4 / P0.2) |
+| `M5.Axp.ScreenBreath` / `SetLDO2` | backlight on expander P0.0 — on/off only, no dimming |
+| `M5.Imu` (MPU6886) | SC7A20H accelerometer @0x19 |
+| `M5.Rtc` | software clock, set by the desktop's time sync |
+| red LED (GPIO10) | the three WS2812 RGB LEDs (GPIO46) |
+| no buzzer | NS4168 I2S speaker — beeps on prompts and button presses (settings → sound) |
+| battery / power button | none: the K10 is treated as always on USB power |
+
+Other differences:
+
+- **Landscape clock** is disabled; the clock is portrait only.
+- **Flash layout**: `partitions_k10.csv` gives the app 4 MB and LittleFS
+  ~12 MB for GIF characters. LittleFS is formatted on first boot.
+- **Build quirks** (already set in `platformio.ini`): both environments
+  are pinned to `espressif32@6.10.0` (newer platform releases ship Arduino
+  core 3.x/4.x, which this code doesn't build against), and TFT_eSPI needs
+  `-DUSE_FSPI_PORT` on the ESP32-S3 or it crashes on the first SPI write.
 
 ## GIF pets
 
