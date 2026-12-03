@@ -814,23 +814,31 @@ static void tinyHeart(int x, int y, bool filled, uint16_t col) {
   }
 }
 
+// PET screen top edge. The 1× peek buddy leaves ~3 empty text rows above
+// y=46; on the K10 the screen moves up into them, and the freed bottom
+// space becomes a gap under the header.
+const int PET_TOP = (W >= 120) ? 22 : 46;
+const int PET_GAP = (W >= 120) ? 16 : 0;
+
 static void drawPetStats(const Palette& p) {
-  const int TOP = 46;
+  const int TOP = PET_TOP;
   spr.fillRect(0, TOP, W, H - TOP, p.bg);
   spr.setTextSize(1);
-  int y = TOP + 11;
+  // Labels hug the left edge, their meters the right edge (R = last pixel).
+  const int R = W - 6;
+  int y = TOP + 11 + PET_GAP;
 
   spr.setTextColor(p.textDim, p.bg);
   spr.setCursor(6, y - 2); spr.print("mood");
   uint8_t mood = statsMoodTier();
   uint16_t moodCol = (mood >= 3) ? RED : (mood >= 2) ? HOT : p.textDim;
-  for (int i = 0; i < 4; i++) tinyHeart(38 + i * 10, y + 2, i < mood, moodCol);
+  for (int i = 0; i < 4; i++) tinyHeart(R - 34 + i * 10, y + 2, i < mood, moodCol);
 
   y += 14;
   spr.setCursor(6, y - 2); spr.print("fed");
   uint8_t fed = statsFedProgress();
   for (int i = 0; i < 10; i++) {
-    int px = 26 + i * 5;
+    int px = R - 47 + i * 5;
     if (i < fed) spr.fillCircle(px, y + 1, 2, p.body);
     else spr.drawCircle(px, y + 1, 2, p.textDim);
   }
@@ -840,7 +848,7 @@ static void drawPetStats(const Palette& p) {
   uint8_t en = statsEnergyTier();
   uint16_t enCol = (en >= 4) ? 0x07FF : (en >= 2) ? 0xFFE0 : HOT;
   for (int i = 0; i < 5; i++) {
-    int px = 38 + i * 8;
+    int px = R - 38 + i * 8;
     if (i < en) spr.fillRect(px, y - 2, 6, 6, enCol);
     else spr.drawRect(px, y - 2, 6, 6, p.textDim);
   }
@@ -870,7 +878,7 @@ static void drawPetStats(const Palette& p) {
 }
 
 static void drawPetHowTo(const Palette& p) {
-  const int TOP = 46;
+  const int TOP = PET_TOP;
   spr.fillRect(0, TOP, W, H - TOP, p.bg);
   spr.setTextSize(1);
   int y = TOP + 2;
@@ -879,7 +887,7 @@ static void drawPetHowTo(const Palette& p) {
   };
   auto gap = [&]() { y += 2; };
 
-  y += 9;  // room for the PET header drawn by drawPet()
+  y += 9 + PET_GAP / 2;  // header room; the full gap would push the last line off
 
   ln(p.body,    "MOOD");
   ln(p.textDim, " approve fast = up");
@@ -902,7 +910,7 @@ static void drawPetHowTo(const Palette& p) {
 
 void drawPet() {
   const Palette& p = characterPalette();
-  int y = 46;
+  int y = PET_TOP;
 
   if (petPage == 0) drawPetStats(p);
   else drawPetHowTo(p);
