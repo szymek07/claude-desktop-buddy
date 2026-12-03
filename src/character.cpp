@@ -1,5 +1,5 @@
 #include "character.h"
-#include <M5StickC.h>
+#include "hw.h"
 #include <LittleFS.h>
 #include <AnimatedGIF.h>
 #include <ArduinoJson.h>
@@ -138,7 +138,9 @@ static void gifDrawCb(GIFDRAW* d) {
 // --- Public -------------------------------------------------------------
 
 bool characterInit(const char* name) {
-  if (!LittleFS.begin(false)) {
+  // formatOnFail: a freshly erased flash has no filesystem yet, and GIF
+  // installs need one. An already-mounted FS returns true, not a format.
+  if (!LittleFS.begin(true)) {
     // begin() fails if already mounted — that's fine on reload
     if (!LittleFS.open("/")) {
       Serial.println("[char] LittleFS mount failed");

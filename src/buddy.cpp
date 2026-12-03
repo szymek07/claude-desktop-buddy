@@ -1,6 +1,6 @@
 #include "buddy.h"
 #include "buddy_common.h"
-#include <M5StickC.h>
+#include "hw.h"
 #include <string.h>
 
 extern TFT_eSprite spr;
@@ -9,8 +9,8 @@ extern TFT_eSprite spr;
 enum { B_SLEEP, B_IDLE, B_BUSY, B_ATTENTION, B_CELEBRATE, B_DIZZY, B_HEART };
 
 // ──────────────── shared geometry ────────────────
-const int BUDDY_X_CENTER = 40;
-const int BUDDY_CANVAS_W = 80;
+const int BUDDY_X_CENTER = HAL_UI_W / 2;
+const int BUDDY_CANVAS_W = HAL_UI_W;
 const int BUDDY_Y_BASE   = 30;
 const int BUDDY_Y_OVERLAY = 6;
 const int BUDDY_CHAR_W   = 6;

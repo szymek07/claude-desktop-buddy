@@ -1,4 +1,4 @@
-#include <M5StickC.h>
+#include "hw.h"
 #include <LittleFS.h>
 #include <stdarg.h>
 #include "ble_bridge.h"
@@ -20,10 +20,9 @@ static void startBt() {
 
 #include "character.h"
 #include "stats.h"
-const int W = 80, H = 160;
+const int W = HAL_UI_W, H = 160;
 const int CX = W / 2;
 const int CY_BASE = 80;
-const int LED_PIN = 10;          // red LED, active-low
 
 // Colors used across multiple UI surfaces
 const uint16_t HOT   = 0xFA20;   // red-orange: warnings, impatience, deny
@@ -109,7 +108,11 @@ static void wake() {
 bool     responseSent = false;
 
 static void beep(uint16_t freq, uint16_t dur) {
+#if defined(BOARD_K10)
+  if (settings().sound) halBeep(freq, dur);
+#else
   (void)freq; (void)dur;  // M5StickC has no built-in buzzer
+#endif
 }
 
 static void sendCmd(const char* json) {
@@ -362,6 +365,10 @@ static void clockRefreshRtc() {
 }
 
 static void clockUpdateOrient() {
+#if defined(BOARD_K10)
+  clockOrient = 0;   // landscape clock draws 1:1 to the LCD; portrait only here
+  return;
+#endif
   float ax, ay, az;
   M5.Imu.getAccelData(&ax, &ay, &az);
   uint8_t lock = settings().clockRot;
@@ -562,17 +569,27 @@ void drawInfo() {
 
   } else if (infoPage == 1) {
     _infoHeader(p, y, "BUTTONS", infoPage);
+#if defined(BOARD_K10)
+    spr.setTextColor(p.text, p.bg);    ln("A   upper");
+#else
     spr.setTextColor(p.text, p.bg);    ln("A   front");
+#endif
     spr.setTextColor(p.textDim, p.bg); ln("    next screen");
     ln("    approve prompt"); y += 4;
+#if defined(BOARD_K10)
+    spr.setTextColor(p.text, p.bg);    ln("B   lower");
+#else
     spr.setTextColor(p.text, p.bg);    ln("B   right side");
+#endif
     spr.setTextColor(p.textDim, p.bg); ln("    next page");
     ln("    deny prompt"); y += 4;
     spr.setTextColor(p.text, p.bg);    ln("hold A");
     spr.setTextColor(p.textDim, p.bg); ln("    menu"); y += 4;
+#if !defined(BOARD_K10)
     spr.setTextColor(p.text, p.bg);    ln("Power  left side");
     spr.setTextColor(p.textDim, p.bg); ln("    tap = screen off");
     ln("    hold 6s = off");
+#endif
 
   } else if (infoPage == 2) {
     _infoHeader(p, y, "CLAUDE", infoPage);
@@ -602,6 +619,15 @@ void drawInfo() {
     bool charging = usb && iBat_mA > 1;
     bool full = usb && vBat_mV > 4100 && iBat_mA < 10;
 
+#if defined(BOARD_K10)
+    (void)pct; (void)charging; (void)full;
+    spr.setTextColor(p.text, p.bg);
+    spr.setTextSize(2);
+    spr.setCursor(4, y);
+    spr.print("USB");
+    spr.setTextSize(1);
+    y += 28;
+#else
     spr.setTextColor(p.text, p.bg);
     spr.setTextSize(2);
     spr.setCursor(4, y);
@@ -617,6 +643,7 @@ void drawInfo() {
     ln("  current  %+dmA", iBat_mA);
     if (usb) ln("  usb in   %d.%02dV", vBus_mV/1000, (vBus_mV%1000)/10);
     y += 8;
+#endif
 
     spr.setTextColor(p.text, p.bg);
     ln("SYSTEM");
@@ -682,8 +709,13 @@ void drawInfo() {
     spr.setTextColor(p.textDim, p.bg);
     ln("hardware");
     y += 4;
+#if defined(BOARD_K10)
+    ln("UniHiker K10");
+    ln("ESP32-S3");
+#else
     ln("M5StickC");
     ln("ESP32 + AXP192");
+#endif
   }
 }
 
@@ -735,22 +767,24 @@ static void drawApproval() {
   if (waited >= 10) spr.setTextColor(HOT, p.bg);
   spr.printf("approve? %lus", (unsigned long)waited);
 
-  // Size 2 only if it fits one line (~5 chars at 12px on 80px screen)
+  // Size 2 only if it fits one line (half the size-1 width)
+  const int HINT_W = (W - 14) / 6;   // 11 chars on 80px, 17 on 120px
   int toolLen = strlen(tama.promptTool);
+  bool big = toolLen <= HINT_W / 2;
   spr.setTextColor(p.text, p.bg);
-  spr.setTextSize(toolLen <= 5 ? 2 : 1);
-  spr.setCursor(4, H - AREA + (toolLen <= 5 ? 12 : 14));
+  spr.setTextSize(big ? 2 : 1);
+  spr.setCursor(4, H - AREA + (big ? 12 : 14));
   spr.print(tama.promptTool);
   spr.setTextSize(1);
 
-  // Hint wraps at ~11 chars to two lines under the tool name
+  // Hint wraps at HINT_W chars to two lines under the tool name
   spr.setTextColor(p.textDim, p.bg);
   int hlen = strlen(tama.promptHint);
   spr.setCursor(4, H - AREA + 28);
-  spr.printf("%.11s", tama.promptHint);
-  if (hlen > 11) {
+  spr.printf("%.*s", HINT_W, tama.promptHint);
+  if (hlen > HINT_W) {
     spr.setCursor(4, H - AREA + 35);
-    spr.printf("%.11s", tama.promptHint + 11);
+    spr.printf("%.*s", HINT_W, tama.promptHint + HINT_W);
   }
 
   if (responseSent) {
@@ -890,7 +924,7 @@ void drawPet() {
 void drawHUD() {
   if (tama.promptId[0]) { drawApproval(); return; }
   const Palette& p = characterPalette();
-  const int SHOW = 3, LH = 8, WIDTH = 11;
+  const int SHOW = 3, LH = 8, WIDTH = (W - 14) / 6;   // 11 chars on 80px
   const int AREA = SHOW * LH + 4;
   spr.fillRect(0, H - AREA, W, AREA, p.bg);
   spr.setTextSize(1);
@@ -937,12 +971,13 @@ void drawHUD() {
 
 void setup() {
   M5.begin();
-  M5.Lcd.setRotation(0);
+#if !defined(BOARD_K10)
+  M5.Lcd.setRotation(0);   // K10 sets its own panel rotation in begin()
+#endif
   M5.Imu.Init();
-  // M5StickC has no built-in buzzer — no Beep.begin() needed
+  // No buzzer on M5StickC; the K10 speaker starts lazily on first beep()
   startBt();
-  pinMode(LED_PIN, OUTPUT);
-  digitalWrite(LED_PIN, HIGH);   // off
+  halLedInit();
   applyBrightness();
   lastInteractMs = millis();
   statsLoad();
@@ -978,7 +1013,7 @@ void setup() {
       spr.drawString("a buddy appears", W/2, H/2 + 12);
     }
     spr.setTextDatum(TL_DATUM); spr.setTextSize(1);
-    spr.pushSprite(0, 0);
+    halPushSprite(spr, p.bg);
     delay(1800);
   }
 
@@ -1001,11 +1036,7 @@ void loop() {
   if ((int32_t)(now - oneShotUntil) >= 0) activeState = baseState;
 
   // LED: pulse on attention, otherwise off
-  if (activeState == P_ATTENTION && settings().led) {
-    digitalWrite(LED_PIN, (now / 400) % 2 ? LOW : HIGH);
-  } else {
-    digitalWrite(LED_PIN, HIGH);
-  }
+  halLed(activeState == P_ATTENTION && settings().led && (now / 400) % 2);
 
   // shake → dizzy + force scenario advance
   if (now - lastShakeCheck > 50) {
@@ -1225,7 +1256,7 @@ void loop() {
     if (resetOpen) drawReset();
     else if (settingsOpen) drawSettings();
     else if (menuOpen) drawMenu();
-    spr.pushSprite(0, 0);
+    halPushSprite(spr, characterPalette().bg);
   }
 
   // Face-down nap: dim immediately, pause animations, accumulate sleep time.
